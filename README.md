@@ -57,6 +57,30 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+### Register CURL
+
+```bash
+curl --location 'http://localhost:3000/auth/register' \
+--header 'Content-Type: application/json' \
+--data-raw '{
+    "email" : "jane@gmail.com",
+    "password": "password123",
+    "firstName": "Jane",
+    "lastName": "Doe"
+}'
+```
+
+### LOGIN CURL
+
+```bash
+curl --location 'http://localhost:3000/auth/login' \
+--header 'Content-Type: application/json' \
+--data-raw '{
+    "email" : "jane@gmail.com",
+    "password": "password123"
+}'
+```
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
