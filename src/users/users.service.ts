@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from './entities/user.entity';
@@ -10,7 +10,11 @@ export class UsersService {
     private usersRepo: Repository<User>,
   ) {}
 
-  create(data: Partial<User>) {
+  async create(data: Partial<User>) {
+    const existing = await this.findByEmail(data.email!);
+    if (existing) {
+      throw new ConflictException('Email already registered');
+    }
     const user = this.usersRepo.create(data);
     return this.usersRepo.save(user);
   }
