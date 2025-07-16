@@ -6,10 +6,12 @@ import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { User } from './users/entities/user.entity';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { PomodoroSessionsModule } from './sessions/pomodoro-sessions.module';
+import { PomodoroSession } from './sessions/entities/pomodoro-session.entity';
 
 @Module({
   imports: [
-     TypeOrmModule.forRootAsync({
+    TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: async (config: ConfigService) => ({
         type: 'postgres',
@@ -18,13 +20,14 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
         username: config.get('DATABASE_USER'),
         password: config.get('DATABASE_PASSWORD'),
         database: config.get('DATABASE_NAME'),
-        entities: [User],
+        entities: [User, PomodoroSession],
         synchronize: true,
       }),
       inject: [ConfigService],
     }),
     AuthModule,
     UsersModule,
+    PomodoroSessionsModule,
   ],
 })
 export class AppModule {}
