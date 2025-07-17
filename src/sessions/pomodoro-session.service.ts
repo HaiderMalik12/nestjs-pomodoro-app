@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -11,11 +13,13 @@ import {
 import { Repository } from 'typeorm';
 import { StartSessionDto } from './dto/start-session.dto';
 import { IsNull } from 'typeorm';
+import { SessionQueueService } from './queues/pomodoro-session.queue';
 
 const SESSION_DURATIONS = {
   pomodoro: 25 * 60, // 25 minutes
   short_break: 5 * 60, // 5 minutes
   long_break: 15 * 60, // 15 minutes
+  test: 1 * 60, // 1 minute for testing
 };
 
 @Injectable()
@@ -23,33 +27,30 @@ export class PomodoroSessionService {
   constructor(
     @InjectRepository(PomodoroSession)
     private readonly sessionRepo: Repository<PomodoroSession>,
+    private readonly sessionQueue: SessionQueueService,
   ) {}
 
   async startSession(
     userId: number,
     dto: StartSessionDto,
   ): Promise<PomodoroSession> {
+    // Step 1: End existing session if any
     const activeSession = await this.sessionRepo.findOne({
       where: { userId, endTime: IsNull() },
       order: { startTime: 'DESC' },
     });
 
-    console.log('Active session:', activeSession);
-
-    // Step 2: End it if exists
     if (activeSession) {
-      const now = new Date();
-      activeSession.endTime = now;
-      activeSession.duration = Math.floor(
-        (+now - +activeSession.startTime) / 1000,
-      ); // duration in seconds
-      await this.sessionRepo.save(activeSession);
+      throw new BadRequestException('There is already an active session');
     }
 
-    // Step 3: Start new session
+    // Step 2: Start new session
     const expectedDuration = SESSION_DURATIONS[dto.type];
+    if (!expectedDuration) {
+      throw new Error(`Unknown session type: ${dto.type}`);
+    }
 
-    const session = this.sessionRepo.create({
+    const newSession = this.sessionRepo.create({
       userId,
       type: dto.type,
       startTime: new Date(),
@@ -57,7 +58,12 @@ export class PomodoroSessionService {
       expectedDuration,
     });
 
-    return this.sessionRepo.save(session);
+    const results = await this.sessionRepo.save(newSession);
+
+    // Step 3: Schedule session end
+    await this.sessionQueue.scheduleSessionEndJob(results.id, expectedDuration);
+
+    return results;
   }
 
   async endSession(
@@ -95,5 +101,46 @@ export class PomodoroSessionService {
         startTime: 'DESC',
       },
     });
+  }
+
+  async autoEndAndTransition(sessionId: number): Promise<void> {
+    const session = await this.sessionRepo.findOne({
+      where: { id: sessionId },
+    });
+
+    if (!session) throw new NotFoundException('Session not found');
+
+    // Already ended? Do nothing
+    if (session.endTime) return;
+
+    const now = new Date();
+    session.endTime = now;
+    session.duration = Math.floor((+now - +session.startTime) / 1000); // in seconds
+    await this.sessionRepo.save(session);
+
+    console.log(`✅ Ended session ${sessionId} at ${now.toISOString()}`);
+
+    // If it was a pomodoro, create a short break session
+    if (
+      session.type === SessionType.POMODORO ||
+      session.type === SessionType.TEST
+    ) {
+      const breakSession = this.sessionRepo.create({
+        userId: session.userId,
+        type: SessionType.SHORT_BREAK,
+        startTime: new Date(),
+        expectedDuration: 5 * 60, // 5 minutes
+      });
+
+      const savedBreak = await this.sessionRepo.save(breakSession);
+
+      console.log(`🌿 Started short break session (id: ${savedBreak.id})`);
+
+      // Schedule auto-end for short break too
+      await this.sessionQueue.scheduleSessionEndJob(
+        savedBreak.id,
+        savedBreak.expectedDuration,
+      );
+    }
   }
 }
