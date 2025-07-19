@@ -15,6 +15,7 @@ import { StartSessionDto } from './dto/start-session.dto';
 import { IsNull } from 'typeorm';
 import { SessionQueueService } from './queues/pomodoro-session.queue';
 import { User } from 'src/users/entities/user.entity';
+import { Task } from 'src/tasks/entities/task.entity';
 
 const SESSION_DURATIONS = {
   pomodoro: 25 * 60, // 25 minutes
@@ -30,6 +31,8 @@ export class PomodoroSessionService {
     private readonly sessionRepo: Repository<PomodoroSession>,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+    @InjectRepository(Task)
+    private readonly taskRepo: Repository<Task>,
     private readonly sessionQueue: SessionQueueService,
   ) {}
 
@@ -51,6 +54,17 @@ export class PomodoroSessionService {
     const expectedDuration = SESSION_DURATIONS[dto.type];
     if (!expectedDuration) {
       throw new Error(`Unknown session type: ${dto.type}`);
+    }
+
+    if (dto.taskId) {
+      const task = await this.taskRepo.findOne({
+        where: { id: dto.taskId, userId },
+      });
+      if (!task) {
+        throw new NotFoundException(
+          'Task not found or does not belong to user.',
+        );
+      }
     }
 
     const newSession = this.sessionRepo.create({
@@ -106,26 +120,23 @@ export class PomodoroSessionService {
     });
   }
 
-private async startBreak(userId: number, type: 'short_break' | 'long_break') {
-  const duration = SESSION_DURATIONS[type];
+  private async startBreak(userId: number, type: 'short_break' | 'long_break') {
+    const duration = SESSION_DURATIONS[type];
 
-  const sessionType =
-    type === 'short_break'
-      ? SessionType.SHORT_BREAK
-      : SessionType.LONG_BREAK;
+    const sessionType =
+      type === 'short_break' ? SessionType.SHORT_BREAK : SessionType.LONG_BREAK;
 
-  const newBreak = this.sessionRepo.create({
-    userId,
-    type: sessionType,
-    startTime: new Date(),
-    expectedDuration: duration,
-  });
+    const newBreak = this.sessionRepo.create({
+      userId,
+      type: sessionType,
+      startTime: new Date(),
+      expectedDuration: duration,
+    });
 
-  const saved = await this.sessionRepo.save(newBreak);
+    const saved = await this.sessionRepo.save(newBreak);
 
-  await this.sessionQueue.scheduleSessionEndJob(saved.id, duration);
-}
-
+    await this.sessionQueue.scheduleSessionEndJob(saved.id, duration);
+  }
 
   async autoEndAndTransition(sessionId: number): Promise<void> {
     const session = await this.sessionRepo.findOne({
@@ -153,19 +164,19 @@ private async startBreak(userId: number, type: 'short_break' | 'long_break') {
       session.type === SessionType.POMODORO ||
       session.type === SessionType.TEST
     ) {
-    if (user) {
-      user.consecutivePomodoros = (user.consecutivePomodoros ?? 0) + 1;
+      if (user) {
+        user.consecutivePomodoros = (user.consecutivePomodoros ?? 0) + 1;
 
-      if (user.consecutivePomodoros >= 4) {
-        await this.startBreak(session.userId, 'long_break');
-        user.consecutivePomodoros = 0; // Reset
-      } else {
-        await this.startBreak(session.userId, 'short_break');
+        if (user.consecutivePomodoros >= 4) {
+          await this.startBreak(session.userId, 'long_break');
+          user.consecutivePomodoros = 0; // Reset
+        } else {
+          await this.startBreak(session.userId, 'short_break');
+        }
+
+        await this.userRepo.save(user);
       }
 
-      await this.userRepo.save(user);
-    }
-      
       // const breakSession = this.sessionRepo.create({
       //   userId: session.userId,
       //   type: SessionType.SHORT_BREAK,

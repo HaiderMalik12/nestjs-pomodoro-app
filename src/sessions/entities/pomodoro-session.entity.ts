@@ -1,6 +1,13 @@
 // src/sessions/entities/session.entity.ts
 
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Task } from 'src/tasks/entities/task.entity';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+} from 'typeorm';
 
 export enum SessionType {
   POMODORO = 'pomodoro',
@@ -37,4 +44,8 @@ export class PomodoroSession {
 
   @Column({ nullable: true })
   taskId: number;
+
+  @ManyToOne(() => Task, (task) => task.sessions, { nullable: true })
+  @JoinColumn({ name: 'taskId' })
+  task: Task;
 }

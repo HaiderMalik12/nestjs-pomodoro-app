@@ -1,3 +1,4 @@
+import { PomodoroSession } from 'src/sessions/entities/pomodoro-session.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -5,6 +6,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   DeleteDateColumn,
+  OneToMany,
 } from 'typeorm';
 
 @Entity()
@@ -38,4 +40,7 @@ export class Task {
 
   @DeleteDateColumn({ nullable: true })
   deletedAt?: Date;
+
+  @OneToMany(() => PomodoroSession, (session) => session.task)
+  sessions: PomodoroSession[];
 }
