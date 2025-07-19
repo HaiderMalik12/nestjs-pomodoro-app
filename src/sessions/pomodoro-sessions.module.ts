@@ -6,13 +6,14 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bull';
 import { SessionQueueService } from './queues/pomodoro-session.queue';
 import { SessionProcessor } from './consumers/pomodoro-session.processor';
+import { User } from 'src/users/entities/user.entity';
 
 @Module({
   imports: [
     BullModule.registerQueue({
       name: 'sessions',
     }),
-    TypeOrmModule.forFeature([PomodoroSession]),
+    TypeOrmModule.forFeature([PomodoroSession, User]),
   ],
   providers: [PomodoroSessionService, SessionQueueService, SessionProcessor],
   controllers: [PomodoroSessionController],

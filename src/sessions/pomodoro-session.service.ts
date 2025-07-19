@@ -14,6 +14,7 @@ import { Repository } from 'typeorm';
 import { StartSessionDto } from './dto/start-session.dto';
 import { IsNull } from 'typeorm';
 import { SessionQueueService } from './queues/pomodoro-session.queue';
+import { User } from 'src/users/entities/user.entity';
 
 const SESSION_DURATIONS = {
   pomodoro: 25 * 60, // 25 minutes
@@ -27,6 +28,8 @@ export class PomodoroSessionService {
   constructor(
     @InjectRepository(PomodoroSession)
     private readonly sessionRepo: Repository<PomodoroSession>,
+    @InjectRepository(User)
+    private readonly userRepo: Repository<User>,
     private readonly sessionQueue: SessionQueueService,
   ) {}
 
@@ -103,6 +106,27 @@ export class PomodoroSessionService {
     });
   }
 
+private async startBreak(userId: number, type: 'short_break' | 'long_break') {
+  const duration = SESSION_DURATIONS[type];
+
+  const sessionType =
+    type === 'short_break'
+      ? SessionType.SHORT_BREAK
+      : SessionType.LONG_BREAK;
+
+  const newBreak = this.sessionRepo.create({
+    userId,
+    type: sessionType,
+    startTime: new Date(),
+    expectedDuration: duration,
+  });
+
+  const saved = await this.sessionRepo.save(newBreak);
+
+  await this.sessionQueue.scheduleSessionEndJob(saved.id, duration);
+}
+
+
   async autoEndAndTransition(sessionId: number): Promise<void> {
     const session = await this.sessionRepo.findOne({
       where: { id: sessionId },
@@ -120,27 +144,44 @@ export class PomodoroSessionService {
 
     console.log(`✅ Ended session ${sessionId} at ${now.toISOString()}`);
 
+    const user = await this.userRepo.findOne({
+      where: { id: session.userId },
+    });
+
     // If it was a pomodoro, create a short break session
     if (
       session.type === SessionType.POMODORO ||
       session.type === SessionType.TEST
     ) {
-      const breakSession = this.sessionRepo.create({
-        userId: session.userId,
-        type: SessionType.SHORT_BREAK,
-        startTime: new Date(),
-        expectedDuration: 5 * 60, // 5 minutes
-      });
+    if (user) {
+      user.consecutivePomodoros = (user.consecutivePomodoros ?? 0) + 1;
 
-      const savedBreak = await this.sessionRepo.save(breakSession);
+      if (user.consecutivePomodoros >= 4) {
+        await this.startBreak(session.userId, 'long_break');
+        user.consecutivePomodoros = 0; // Reset
+      } else {
+        await this.startBreak(session.userId, 'short_break');
+      }
 
-      console.log(`🌿 Started short break session (id: ${savedBreak.id})`);
+      await this.userRepo.save(user);
+    }
+      
+      // const breakSession = this.sessionRepo.create({
+      //   userId: session.userId,
+      //   type: SessionType.SHORT_BREAK,
+      //   startTime: new Date(),
+      //   expectedDuration: 5 * 60, // 5 minutes
+      // });
 
-      // Schedule auto-end for short break too
-      await this.sessionQueue.scheduleSessionEndJob(
-        savedBreak.id,
-        savedBreak.expectedDuration,
-      );
+      // const savedBreak = await this.sessionRepo.save(breakSession);
+
+      // console.log(`🌿 Started short break session (id: ${savedBreak.id})`);
+
+      // // Schedule auto-end for short break too
+      // await this.sessionQueue.scheduleSessionEndJob(
+      //   savedBreak.id,
+      //   savedBreak.expectedDuration,
+      // );
     }
   }
 }

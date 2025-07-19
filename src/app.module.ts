@@ -9,6 +9,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PomodoroSessionsModule } from './sessions/pomodoro-sessions.module';
 import { PomodoroSession } from './sessions/entities/pomodoro-session.entity';
 import { BullModule } from '@nestjs/bull';
+import { TasksModule } from './tasks/tasks.module';
+import { Task } from './tasks/entities/task.entity';
 
 @Module({
   imports: [
@@ -27,7 +29,7 @@ import { BullModule } from '@nestjs/bull';
         username: config.get('DATABASE_USER'),
         password: config.get('DATABASE_PASSWORD'),
         database: config.get('DATABASE_NAME'),
-        entities: [User, PomodoroSession],
+        entities: [User, PomodoroSession, Task],
         synchronize: true,
       }),
       inject: [ConfigService],
@@ -35,6 +37,7 @@ import { BullModule } from '@nestjs/bull';
     AuthModule,
     UsersModule,
     PomodoroSessionsModule,
+    TasksModule,
   ],
 })
 export class AppModule {}
