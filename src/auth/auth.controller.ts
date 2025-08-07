@@ -1,6 +1,12 @@
-// auth/auth.controller.ts
-
-import { Controller, Post, Body, Get, UseGuards, Req } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  Get,
+  UseGuards,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { LoginDto } from './dto/login.dto';
@@ -17,9 +23,16 @@ export class AuthController {
   }
 
   @Post('login')
-  async login(@Body() dto: LoginDto) {
+  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res) {
     const token = await this.authService.login(dto.email, dto.password);
-    return { token };
+    res.cookie('access_token', token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 24 * 60 * 60 * 1000, // 1 day
+      path: '/',
+    });
+    return { message: 'Login successful' };
   }
 
   @Get('profile')
@@ -27,5 +40,11 @@ export class AuthController {
   @Get()
   getProfile(@Req() req) {
     return req.user; // User info from JWT payload
+  }
+
+  @Post('logout')
+  logout(@Res({ passthrough: true }) res) {
+    res.clearCookie('access_token');
+    return { message: 'Logout successful' };
   }
 }
